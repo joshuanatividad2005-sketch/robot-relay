@@ -1,0 +1,12 @@
+{
+  "name": "robot-camera-relay",
+  "version": "1.0.0",
+  "description": "Relays JPEG frames from an ESP32-S3 camera to many viewers as MJPEG",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
