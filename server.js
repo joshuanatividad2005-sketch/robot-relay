@@ -10,6 +10,9 @@
 //   App  --POST /talk?key=VIEW_KEY (PCM)-->         this server  <--GET /inbox (header x-key)--  Robot
 //   App  --POST /say?key=VIEW_KEY&clip=hello-->     this server  <--GET /inbox (header x-key)--  Robot
 //
+//   [ADDED] CLIP LIST: the robot tells the server which clips it has, the app shows them as buttons
+//   Robot  --POST /clips (JSON array of names, header x-key)-->  this server  <--GET /clips?key=VIEW_KEY--  App
+//
 //   Audio format everywhere: raw PCM, 16-bit signed little-endian, mono, AUDIO_RATE Hz (8000 by default = 16 KB per second)
 //
 // Run:   UPLOAD_KEY=robot-secret VIEW_KEY=viewer-secret node server.js
@@ -42,6 +45,7 @@ const listeners = new Set();       // { res, wav } people listening to the robot
 let audioAt = 0, audioBytes = 0, audioBps = 0;
 const inbox = [];                  // { type: 'audio' | 'clip', buf, clip, at } waiting for the robot
 const inboxWaiters = new Set();    // robot requests waiting for the next message
+let clipList = [];                 // [ADDED] names of the clips the robot can play (it posts them when it connects)
 
 setInterval(() => { fps = frames; frames = 0; audioBps = audioBytes; audioBytes = 0; }, 1000);
 
@@ -192,6 +196,19 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // ---- [ADDED] robot tells us which clips it has ----
+  if (req.method === 'POST' && url.pathname === '/clips') {
+    if (req.headers['x-key'] !== UPLOAD_KEY) { res.writeHead(401); return res.end(); }
+    return readBody(req, 8192, (buf) => {
+      let list = null;
+      try { list = JSON.parse(buf ? buf.toString('utf8') : ''); } catch (e) { list = null; }
+      if (!Array.isArray(list)) { res.writeHead(400); return res.end(); }
+      clipList = list.filter((n) => typeof n === 'string' && /^[a-z0-9_-]{1,32}$/.test(n)).slice(0, 100);
+      res.writeHead(204);
+      res.end();
+    });
+  }
+
   // ---- [ADDED] app sends voice to play on the robot's speaker ----
   if (req.method === 'POST' && url.pathname === '/talk') {
     if (!viewAllowed(url)) { res.writeHead(401, CORS); return res.end('Wrong or missing key'); }
@@ -245,6 +262,13 @@ const server = http.createServer((req, res) => {
     listeners.add(l);
     req.on('close', () => listeners.delete(l));
     return;
+  }
+
+  // ---- [ADDED] the app asks which clips the robot has ----
+  if (url.pathname === '/clips') {
+    const body = JSON.stringify(clipList);
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }, CORS));
+    return res.end(body);
   }
 
   if (url.pathname === '/snapshot.jpg') {
